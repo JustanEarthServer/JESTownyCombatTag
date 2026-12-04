@@ -38,7 +38,7 @@ public final class JESTownyCombatTag extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new CombatListener(), this);
         getServer().getPluginManager().registerEvents(new CommandListener(), this);
         getServer().getPluginManager().registerEvents(new PlayerItemCooldownListener(), this);
-        getServer().getPluginManager().registerEvents(new SpawnProtectionListener(), this);
+        getServer().getPluginManager().registerEvents(new SpawnProtectionListener(this), this);
     }
 
     private void setupCommands() {

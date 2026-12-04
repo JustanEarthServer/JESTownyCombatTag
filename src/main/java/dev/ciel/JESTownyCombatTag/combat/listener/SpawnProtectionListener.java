@@ -3,135 +3,182 @@ package dev.ciel.JESTownyCombatTag.combat.listener;
 import com.palmergames.bukkit.towny.TownyAPI;
 import com.palmergames.bukkit.towny.event.SpawnEvent;
 import com.palmergames.bukkit.towny.event.teleport.CancelledTownyTeleportEvent;
-import com.palmergames.bukkit.towny.object.Resident;
 import com.palmergames.bukkit.towny.object.WorldCoord;
+import dev.ciel.JESTownyCombatTag.JESTownyCombatTag;
 import dev.ciel.JESTownyCombatTag.manager.ResidentMetadataManager;
 import dev.ciel.JESTownyCombatTag.object.SpawnProtPref;
+import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
-import org.bukkit.event.player.PlayerMoveEvent;
-import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
 
 public class SpawnProtectionListener implements Listener {
-    private final Map<UUID, Integer> playerChunkCountMap = new HashMap<>();
 
-    private static final int CHUNK_DISTANCE = 8;
+    private static class Protection {
+        double remaining;
+        final double total;
+        Location last;
+        final BossBar bar;
+
+        Protection(double total, BossBar bar) {
+            this.remaining = total;
+            this.total = total;
+            this.bar = bar;
+        }
+    }
+
+    private final JESTownyCombatTag plugin;
+    private final Map<UUID, Protection> protections = new HashMap<>();
+
+    public SpawnProtectionListener(JESTownyCombatTag plugin) {
+        this.plugin = plugin;
+        Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 5L, 5L);
+    }
+
+    private void protect(Player player) {
+        unprotect(player);
+
+        double blocks = plugin.getConfig().getDouble("spawn_protection_blocks", 128);
+        if (blocks <= 0)
+            return;
+
+        BossBar bar = null;
+        ResidentMetadataManager rmm = new ResidentMetadataManager();
+        if (rmm.getResidentSpawnProtPref(TownyAPI.getInstance().getResident(player)) != SpawnProtPref.HIDE) {
+            bar = BossBar.bossBar(Component.empty(), 1f, BossBar.Color.GREEN, BossBar.Overlay.PROGRESS);
+            player.showBossBar(bar);
+        }
+
+        Protection protection = new Protection(blocks, bar);
+        protections.put(player.getUniqueId(), protection);
+        updateBar(protection);
+    }
+
+    private void unprotect(Player player) {
+        Protection protection = protections.remove(player.getUniqueId());
+        if (protection != null && protection.bar != null)
+            player.hideBossBar(protection.bar);
+    }
+
+    private void tick() {
+        Iterator<Map.Entry<UUID, Protection>> iterator = protections.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<UUID, Protection> entry = iterator.next();
+            Player player = Bukkit.getPlayer(entry.getKey());
+            Protection protection = entry.getValue();
+            if (player == null) {
+                iterator.remove();
+                continue;
+            }
+
+            Location now = player.getLocation();
+            Location last = protection.last;
+            protection.last = now;
+            if (last == null || !last.getWorld().equals(now.getWorld()))
+                continue;
+
+            double dx = now.getX() - last.getX();
+            double dz = now.getZ() - last.getZ();
+            double walked = Math.sqrt(dx * dx + dz * dz);
+            if (walked == 0)
+                continue;
+
+            protection.remaining -= walked;
+            if (protection.remaining > 0) {
+                updateBar(protection);
+                continue;
+            }
+
+            iterator.remove();
+            if (protection.bar != null) {
+                player.hideBossBar(protection.bar);
+                player.sendMessage(Component.text()
+                        .append(Component.text("[Towny] ", NamedTextColor.GOLD))
+                        .append(Component.text("You will now lose your items if you die! Run ", NamedTextColor.RED))
+                        .append(Component.text("/spawnprotpref hide", NamedTextColor.GREEN))
+                        .append(Component.text(" to hide spawn protection warnings", NamedTextColor.RED))
+                        .build());
+            }
+        }
+    }
+
+    private void updateBar(Protection protection) {
+        if (protection.bar == null)
+            return;
+
+        float progress = (float) Math.max(0, Math.min(1, protection.remaining / protection.total));
+        BossBar.Color color = progress >= 0.9f ? BossBar.Color.GREEN : progress >= 0.2f ? BossBar.Color.YELLOW : BossBar.Color.RED;
+        NamedTextColor textColor = color == BossBar.Color.GREEN ? NamedTextColor.GREEN : color == BossBar.Color.YELLOW ? NamedTextColor.YELLOW : NamedTextColor.RED;
+
+        protection.bar.name(Component.text()
+                .append(Component.text("Spawn Protection", textColor, TextDecoration.BOLD))
+                .append(Component.text(": ", NamedTextColor.GRAY))
+                .append(Component.text((int) Math.ceil(protection.remaining) + " blocks", textColor))
+                .build());
+        protection.bar.progress(progress);
+        protection.bar.color(color);
+    }
 
     @EventHandler
     public void onSpawnEvent(SpawnEvent event) {
-        if (!event.isCancelled()) {
-            Player player = event.getPlayer();
-            UUID playerId = player.getUniqueId();
-
-            playerChunkCountMap.put(playerId, CHUNK_DISTANCE);
-        }
+        if (!event.isCancelled())
+            protect(event.getPlayer());
     }
 
     @EventHandler
     public void onRespawnEvent(PlayerRespawnEvent event) {
-            Player player = event.getPlayer();
-            UUID playerId = player.getUniqueId();
-
-            playerChunkCountMap.put(playerId, CHUNK_DISTANCE);
+        protect(event.getPlayer());
     }
 
     @EventHandler
     public void onSpawnEventCancelled(CancelledTownyTeleportEvent event) {
-        Resident teleporter = event.getResident();
-        Player residentAsPlayer = TownyAPI.getInstance().getPlayer(teleporter);
-        if (residentAsPlayer == null)
-            return;
-        UUID playerId = residentAsPlayer.getUniqueId();
-
-        playerChunkCountMap.remove(playerId);
+        Player player = TownyAPI.getInstance().getPlayer(event.getResident());
+        if (player != null)
+            unprotect(player);
     }
 
-    @EventHandler
-    public void onPlayerMove(PlayerMoveEvent event) {
-        Player player = event.getPlayer();
-        UUID playerId = player.getUniqueId();
-
-        if (!playerChunkCountMap.containsKey(playerId))
-            return;
-
-        if (event.getFrom().getBlockX() >> 4 == event.getTo().getBlockX() >> 4
-                && event.getFrom().getBlockZ() >> 4 == event.getTo().getBlockZ() >> 4
-                && event.getFrom().getWorld().equals(event.getTo().getWorld()))
-            return;
-
-        int remainingChunks = getRemainingChunks(playerId);
-        if (remainingChunks <= 0)
-            return;
-
-        remainingChunks--;
-        updateRemainingChunks(playerId, remainingChunks);
-
-        Resident playerAsResident = TownyAPI.getInstance().getResident(player);
-        ResidentMetadataManager rmm = new ResidentMetadataManager();
-        if (rmm.getResidentSpawnProtPref(playerAsResident) == SpawnProtPref.HIDE)
-            return;
-
-        Component message;
-        if (remainingChunks > 0) {
-            message = Component.text()
-                    .append(Component.text("[Towny] ", NamedTextColor.GOLD))
-                    .append(Component.text("You have " + remainingChunks + " chunks left before losing items on death!", NamedTextColor.RED))
-                    .build();
-        } else {
-            message = Component.text()
-                    .append(Component.text("[Towny] ", NamedTextColor.GOLD))
-                    .append(Component.text("You will now lose your items if you die! Run ", NamedTextColor.RED))
-                    .append(Component.text("/spawnprotpref hide", NamedTextColor.GREEN))
-                    .append(Component.text(" to disable chunk notification warnings", NamedTextColor.RED))
-                    .build();
-        }
-        player.sendMessage(message);
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onTeleport(PlayerTeleportEvent event) {
+        Protection protection = protections.get(event.getPlayer().getUniqueId());
+        if (protection != null)
+            protection.last = event.getTo().clone();
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        playerChunkCountMap.remove(event.getPlayer().getUniqueId());
-    }
-
-    private int getRemainingChunks(UUID playerId) {
-        return playerChunkCountMap.getOrDefault(playerId, CHUNK_DISTANCE);
-    }
-
-    private void updateRemainingChunks(UUID playerId, int remainingChunks) {
-        playerChunkCountMap.put(playerId, remainingChunks);
+        unprotect(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.LOW)
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player player = event.getPlayer();
-        UUID playerId = player.getUniqueId();
+        Protection protection = protections.get(player.getUniqueId());
+        unprotect(player);
 
-        final WorldCoord coord = WorldCoord.parseWorldCoord(event.getEntity().getLocation());
-        if (TownyAPI.getInstance().isWilderness(coord))
+        if (protection == null || protection.remaining <= 0)
             return;
 
-        if (playerChunkCountMap.containsKey(playerId)) {
-            int remainingChunks = getRemainingChunks(playerId);
-            if (remainingChunks > 0) {
-                event.setKeepInventory(true);
-                event.setKeepLevel(true);
-                event.getDrops().clear();
-                event.setDroppedExp(0);
+        if (TownyAPI.getInstance().isWilderness(WorldCoord.parseWorldCoord(player.getLocation())))
+            return;
 
-                playerChunkCountMap.remove(playerId);
-            }
-        }
+        event.setKeepInventory(true);
+        event.setKeepLevel(true);
+        event.getDrops().clear();
+        event.setDroppedExp(0);
     }
 }
-
