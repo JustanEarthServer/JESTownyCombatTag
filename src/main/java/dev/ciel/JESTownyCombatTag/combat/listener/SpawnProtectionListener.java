@@ -3,7 +3,6 @@ package dev.ciel.JESTownyCombatTag.combat.listener;
 import com.palmergames.bukkit.towny.TownyAPI;
 import com.palmergames.bukkit.towny.event.SpawnEvent;
 import com.palmergames.bukkit.towny.event.teleport.CancelledTownyTeleportEvent;
-import com.palmergames.bukkit.towny.object.WorldCoord;
 import dev.ciel.JESTownyCombatTag.JESTownyCombatTag;
 import dev.ciel.JESTownyCombatTag.manager.ResidentMetadataManager;
 import dev.ciel.JESTownyCombatTag.object.SpawnProtPref;
@@ -170,10 +169,7 @@ public class SpawnProtectionListener implements Listener {
         Protection protection = protections.get(player.getUniqueId());
         unprotect(player);
 
-        if (protection == null || protection.remaining <= 0)
-            return;
-
-        if (TownyAPI.getInstance().isWilderness(WorldCoord.parseWorldCoord(player.getLocation())))
+        if (protection == null || protection.remaining <= 0 || CombatListener.isLoggingOut(player))
             return;
 
         event.setKeepInventory(true);

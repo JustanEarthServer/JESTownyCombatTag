@@ -46,7 +46,11 @@ public class CombatListener implements Listener {
     public static final long TAG_TIME = 30 * 1000;
     public final static int effectDurationTicks = (int)(TimeTools.convertToTicks(TAG_TIME/1000));
 
-    private final Set<UUID> deathsForLoggingOut = new HashSet<>();
+    private static final Set<UUID> deathsForLoggingOut = new HashSet<>();
+
+    public static boolean isLoggingOut(Player player) {
+        return deathsForLoggingOut.contains(player.getUniqueId());
+    }
     private final Set<UUID> riptideWarned = new HashSet<>();
 
     // Prevent claim hopping
