@@ -38,6 +38,7 @@ public class SpawnProtPrefCommand implements TabExecutor {
         }
 
         SpawnProtPref spawnProtPref;
+        args[0] = args[0].toLowerCase();
         switch (args[0]) {
             case "hide" -> spawnProtPref = SpawnProtPref.HIDE;
             case "show" -> spawnProtPref = SpawnProtPref.SHOW;

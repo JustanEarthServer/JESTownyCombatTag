@@ -38,6 +38,7 @@ public class CombatPrefCommand implements TabExecutor {
         }
 
         CombatPref combatPref;
+        args[0] = args[0].toLowerCase();
         switch (args[0]) {
             case "safe" -> combatPref = CombatPref.SAFE;
             case "unsafe" -> combatPref = CombatPref.UNSAFE;

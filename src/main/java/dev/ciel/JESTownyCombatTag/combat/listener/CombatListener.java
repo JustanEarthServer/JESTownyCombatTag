@@ -12,6 +12,7 @@ import dev.ciel.JESTownyCombatTag.combat.bossbar.BossBarTask;
 import dev.ciel.JESTownyCombatTag.manager.ResidentMetadataManager;
 import dev.ciel.JESTownyCombatTag.object.CombatPref;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
@@ -19,12 +20,12 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityToggleGlideEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.projectiles.ProjectileSource;
 
 import java.util.*;
 
@@ -45,7 +46,8 @@ public class CombatListener implements Listener {
     public static final long TAG_TIME = 30 * 1000;
     public final static int effectDurationTicks = (int)(TimeTools.convertToTicks(TAG_TIME/1000));
 
-    private Set<UUID> deathsForLoggingOut = new HashSet<>();
+    private final Set<UUID> deathsForLoggingOut = new HashSet<>();
+    private final Set<UUID> riptideWarned = new HashSet<>();
 
     // Prevent claim hopping
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -60,7 +62,7 @@ public class CombatListener implements Listener {
         ResidentMetadataManager rmm = new ResidentMetadataManager();
         CombatPref combatPrefOfAttacker = rmm.getResidentCombatPref(attackerAsResident);
 
-        if (!world.isPVP() || !CombatHandler.isTagged(victim)) {
+        if (world == null || !world.isPVP() || !CombatHandler.isTagged(victim)) {
             return;
         }
 
@@ -75,92 +77,76 @@ public class CombatListener implements Listener {
     }
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onDamage(EntityDamageByEntityEvent event) {
-        if (!(event.getEntity() instanceof Player))
+        if (!(event.getEntity() instanceof Player damaged))
             return;
 
-        Player damaged = (Player) event.getEntity();
         Player damager;
 
-        if ((event.getDamager() instanceof Player)) {
-            damager = (Player) event.getDamager();
-            CombatHandler.applyTag(damager);
-
-        } else if (event.getDamager() instanceof Projectile) {
-            ProjectileSource shooter = ((Projectile) event.getDamager()).getShooter();
-            if (shooter == null || !(shooter instanceof Player))
-                return;
-
-            damager = (Player) shooter;
-            CombatHandler.applyTag(damager);
-        }
-
-        else {
+        if (event.getDamager() instanceof Player player) {
+            damager = player;
+        } else if (event.getDamager() instanceof Projectile projectile && projectile.getShooter() instanceof Player shooter) {
+            damager = shooter;
+        } else {
             return;
         }
 
         if (damager.equals(damaged))
             return;
 
-
-
-
+        CombatHandler.applyTag(damager);
         CombatHandler.applyTag(damaged);
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
-        if (!CombatHandler.isTagged(player))
-            return;
-        if (!(player == null)) {
-            BossBarTask.remove(player);
-            CombatHandler.removeTag(player);
-
-            TownBlock townBlock = TownyAPI.getInstance().getTownBlock(player.getLocation());
-            if (townBlock != null && townBlock.getType() == TownBlockType.ARENA && townBlock.hasTown())
-                return;
-
-            deathsForLoggingOut.add(player.getUniqueId());
-            player.setHealth(0.0);
-        }
-    }
-
-    @EventHandler
-    public void onDeath(PlayerDeathEvent event) {
-        Player player = event.getEntity();
-
-        if (deathsForLoggingOut.contains(player.getUniqueId())) {
-            deathsForLoggingOut.remove(player.getUniqueId());
-            event.deathMessage(Component.text(player.getName() +" "+ messageSelector.getRandomMessage()));
-        }
+        riptideWarned.remove(player.getUniqueId());
+        BossBarTask.remove(player);
 
         if (!CombatHandler.isTagged(player))
             return;
 
         CombatHandler.removeTag(player);
 
+        if (event.getReason() == PlayerQuitEvent.QuitReason.KICKED || Bukkit.isStopping())
+            return;
 
+        TownBlock townBlock = TownyAPI.getInstance().getTownBlock(player.getLocation());
+        if (townBlock != null && townBlock.getType() == TownBlockType.ARENA && townBlock.hasTown())
+            return;
+
+        deathsForLoggingOut.add(player.getUniqueId());
+        player.setHealth(0.0);
     }
+
+    @EventHandler
+    public void onDeath(PlayerDeathEvent event) {
+        Player player = event.getEntity();
+
+        if (deathsForLoggingOut.remove(player.getUniqueId()))
+            event.deathMessage(Component.text(player.getName() + " " + messageSelector.getRandomMessage()));
+
+        CombatHandler.removeTag(player);
+    }
+
     @EventHandler
     public void onKill(PlayerDeathEvent event) {
         Player player = event.getEntity();
         Player killer = player.getKiller();
-        if (!(killer == null)) {
-            BossBarTask.remove(killer);
-            killer.sendMessage(ChatColor.GREEN + "Your enemy is dead. You are no longer in combat.");
-            CombatHandler.removeTag(killer);
+        if (killer == null || killer.equals(player) || !CombatHandler.isTagged(killer))
+            return;
 
-        }
+        CombatHandler.removeTag(killer);
+        killer.sendMessage(ChatColor.GREEN + "Your enemy is dead. You are no longer in combat.");
     }
+
     @EventHandler
     public void onOpen(InventoryOpenEvent event) {
         if (event.getInventory().getType() != InventoryType.ENDER_CHEST)
             return;
 
-        if (!(event.getPlayer() instanceof Player))
+        if (!(event.getPlayer() instanceof Player player))
             return;
-
-        Player player = (Player) event.getPlayer();
 
         if (!CombatHandler.isTagged(player))
             return;
@@ -173,24 +159,33 @@ public class CombatListener implements Listener {
     public void onRiptide(PlayerMoveEvent event) {
         Player player = event.getPlayer();
 
-        if (!CombatHandler.isTagged(player))
+        if (!player.isRiptiding() || !CombatHandler.isTagged(player)) {
+            riptideWarned.remove(player.getUniqueId());
             return;
-
-        if (!player.isRiptiding())
-            return;
+        }
 
         event.setCancelled(true);
-        player.sendMessage(ChatColor.RED + "The riptide enchantment is disabled in combat.");
+        if (riptideWarned.add(player.getUniqueId()))
+            player.sendMessage(ChatColor.RED + "The riptide enchantment is disabled in combat.");
     }
+
     @EventHandler
-    public void onElytraFly(PlayerMoveEvent event){
+    public void onElytraFly(PlayerMoveEvent event) {
         Player player = event.getPlayer();
 
-        if (!CombatHandler.isTagged(player))
+        if (!player.isGliding() || !CombatHandler.isTagged(player))
             return;
-        if(!player.isGliding())
+
+        player.setGliding(false);
+        player.sendMessage(ChatColor.RED + "Elytras aren't enabled in combat.");
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onGlide(EntityToggleGlideEvent event) {
+        if (!event.isGliding() || !(event.getEntity() instanceof Player player) || !CombatHandler.isTagged(player))
             return;
+
         event.setCancelled(true);
-        player.sendMessage((ChatColor.RED + "Elytras aren't enabled in combat."));
+        player.sendMessage(ChatColor.RED + "Elytras aren't enabled in combat.");
     }
 }

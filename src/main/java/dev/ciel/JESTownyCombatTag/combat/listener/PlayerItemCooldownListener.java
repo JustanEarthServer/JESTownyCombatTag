@@ -1,24 +1,18 @@
 package dev.ciel.JESTownyCombatTag.combat.listener;
 
+import dev.ciel.JESTownyCombatTag.JESTownyCombatTag;
 import io.papermc.paper.event.player.PlayerItemCooldownEvent;
 import org.bukkit.Material;
-import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 
 public class PlayerItemCooldownListener implements Listener {
-    private FileConfiguration config;
-
-    public PlayerItemCooldownListener() {
-        this.config = config;
-    }
 
     @EventHandler
     public void onPlayerItemCooldown(PlayerItemCooldownEvent event) {
         if (event.getType() != Material.ENDER_PEARL)
             return;
 
-        // event.setCooldown(config.getInt("ender_pearl_cooldown_ticks")); Fix later
-        event.setCooldown(240);
+        event.setCooldown(JESTownyCombatTag.getInstance().getConfig().getInt("ender_pearl_cooldown_ticks", 240));
     }
 }

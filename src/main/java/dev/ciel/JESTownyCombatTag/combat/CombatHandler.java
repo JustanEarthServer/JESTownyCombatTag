@@ -22,7 +22,7 @@ public class CombatHandler {
     public static final long TAG_TIME = 30 * 1000;
     private static Map<UUID, Long> combatTags = new ConcurrentHashMap<>();
 
-    static {
+    public static void start(JESTownyCombatTag plugin) {
         new BukkitRunnable() {
 
             @Override
@@ -48,7 +48,7 @@ public class CombatHandler {
                     // removePlayerFromCombatTeam(player);
                 }
             }
-        }.runTaskTimer(JESTownyCombatTag.getInstance(), 10L, 10L);
+        }.runTaskTimer(plugin, 10L, 10L);
     }
 
     public static void applyTag(Player player) {

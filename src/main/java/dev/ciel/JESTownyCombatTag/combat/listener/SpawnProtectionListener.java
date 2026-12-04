@@ -9,7 +9,7 @@ import dev.ciel.JESTownyCombatTag.manager.ResidentMetadataManager;
 import dev.ciel.JESTownyCombatTag.object.SpawnProtPref;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import org.bukkit.Chunk;
+
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -17,6 +17,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -49,6 +50,8 @@ public class SpawnProtectionListener implements Listener {
     public void onSpawnEventCancelled(CancelledTownyTeleportEvent event) {
         Resident teleporter = event.getResident();
         Player residentAsPlayer = TownyAPI.getInstance().getPlayer(teleporter);
+        if (residentAsPlayer == null)
+            return;
         UUID playerId = residentAsPlayer.getUniqueId();
 
         playerChunkCountMap.remove(playerId);
@@ -58,40 +61,47 @@ public class SpawnProtectionListener implements Listener {
     public void onPlayerMove(PlayerMoveEvent event) {
         Player player = event.getPlayer();
         UUID playerId = player.getUniqueId();
-        Chunk fromChunk = event.getFrom().getChunk();
-        Chunk toChunk = event.getTo().getChunk();
+
+        if (!playerChunkCountMap.containsKey(playerId))
+            return;
+
+        if (event.getFrom().getBlockX() >> 4 == event.getTo().getBlockX() >> 4
+                && event.getFrom().getBlockZ() >> 4 == event.getTo().getBlockZ() >> 4
+                && event.getFrom().getWorld().equals(event.getTo().getWorld()))
+            return;
+
+        int remainingChunks = getRemainingChunks(playerId);
+        if (remainingChunks <= 0)
+            return;
+
+        remainingChunks--;
+        updateRemainingChunks(playerId, remainingChunks);
 
         Resident playerAsResident = TownyAPI.getInstance().getResident(player);
         ResidentMetadataManager rmm = new ResidentMetadataManager();
-        SpawnProtPref SpawnProtPrefOfResident = rmm.getResidentSpawnProtPref(playerAsResident);
+        if (rmm.getResidentSpawnProtPref(playerAsResident) == SpawnProtPref.HIDE)
+            return;
 
-        if (playerChunkCountMap.containsKey(playerId)) {
-            if (!fromChunk.equals(toChunk)) {
-                int remainingChunks = getRemainingChunks(playerId);
-                if (remainingChunks > 0) {
-                    remainingChunks--;
-                    updateRemainingChunks(playerId, remainingChunks);
-
-                    if (!(SpawnProtPrefOfResident == SpawnProtPref.HIDE)) {
-                        Component message;
-                        if (remainingChunks > 0) {
-                            message = Component.text()
-                                    .append(Component.text("[Towny] ", NamedTextColor.GOLD))
-                                    .append(Component.text("You have " + remainingChunks + " chunks left before losing items on death!", NamedTextColor.RED))
-                                    .build();
-                        } else {
-                            message = Component.text()
-                                    .append(Component.text("[Towny] ", NamedTextColor.GOLD))
-                                    .append(Component.text("You will now lose your items if you die! Run ", NamedTextColor.RED))
-                                    .append(Component.text("/spawnprotpref HIDE", NamedTextColor.GREEN))
-                                    .append(Component.text(" to disable chunk notification warnings", NamedTextColor.RED))
-                                    .build();
-                        }
-                        player.sendMessage(message);
-                    }
-                }
-            }
+        Component message;
+        if (remainingChunks > 0) {
+            message = Component.text()
+                    .append(Component.text("[Towny] ", NamedTextColor.GOLD))
+                    .append(Component.text("You have " + remainingChunks + " chunks left before losing items on death!", NamedTextColor.RED))
+                    .build();
+        } else {
+            message = Component.text()
+                    .append(Component.text("[Towny] ", NamedTextColor.GOLD))
+                    .append(Component.text("You will now lose your items if you die! Run ", NamedTextColor.RED))
+                    .append(Component.text("/spawnprotpref hide", NamedTextColor.GREEN))
+                    .append(Component.text(" to disable chunk notification warnings", NamedTextColor.RED))
+                    .build();
         }
+        player.sendMessage(message);
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        playerChunkCountMap.remove(event.getPlayer().getUniqueId());
     }
 
     private int getRemainingChunks(UUID playerId) {

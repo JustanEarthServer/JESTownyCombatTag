@@ -1,5 +1,6 @@
 package dev.ciel.JESTownyCombatTag;
 
+import dev.ciel.JESTownyCombatTag.combat.CombatHandler;
 import dev.ciel.JESTownyCombatTag.combat.bossbar.BossBarTask;
 import dev.ciel.JESTownyCombatTag.combat.listener.CombatListener;
 import dev.ciel.JESTownyCombatTag.combat.listener.CommandListener;
@@ -29,6 +30,7 @@ public final class JESTownyCombatTag extends JavaPlugin {
         saveConfig();
         setupListeners();
         setupCommands();
+        CombatHandler.start(this);
         runTasks();
     }
 
