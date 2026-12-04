@@ -117,13 +117,29 @@ public class SpawnProtectionListener implements Listener {
         }
     }
 
+    private BossBar.Color midColor() {
+        try {
+            return BossBar.Color.valueOf(plugin.getConfig().getString("spawn_protection_mid_color", "PINK").toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return BossBar.Color.PINK;
+        }
+    }
+
     private void updateBar(Protection protection) {
         if (protection.bar == null)
             return;
 
         float progress = (float) Math.max(0, Math.min(1, protection.remaining / protection.total));
-        BossBar.Color color = progress >= 0.9f ? BossBar.Color.GREEN : progress >= 0.2f ? BossBar.Color.YELLOW : BossBar.Color.RED;
-        NamedTextColor textColor = color == BossBar.Color.GREEN ? NamedTextColor.GREEN : color == BossBar.Color.YELLOW ? NamedTextColor.YELLOW : NamedTextColor.RED;
+        BossBar.Color color = progress >= 0.9f ? BossBar.Color.GREEN : progress >= 0.2f ? midColor() : BossBar.Color.RED;
+        NamedTextColor textColor = switch (color) {
+            case PINK -> NamedTextColor.LIGHT_PURPLE;
+            case BLUE -> NamedTextColor.BLUE;
+            case RED -> NamedTextColor.RED;
+            case GREEN -> NamedTextColor.GREEN;
+            case YELLOW -> NamedTextColor.YELLOW;
+            case PURPLE -> NamedTextColor.DARK_PURPLE;
+            case WHITE -> NamedTextColor.WHITE;
+        };
 
         protection.bar.name(Component.text()
                 .append(Component.text("Spawn Protection", textColor, TextDecoration.BOLD))
