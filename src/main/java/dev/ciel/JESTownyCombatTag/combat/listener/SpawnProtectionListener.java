@@ -4,6 +4,7 @@ import com.palmergames.bukkit.towny.TownyAPI;
 import com.palmergames.bukkit.towny.event.SpawnEvent;
 import com.palmergames.bukkit.towny.event.teleport.CancelledTownyTeleportEvent;
 import dev.ciel.JESTownyCombatTag.JESTownyCombatTag;
+import dev.ciel.JESTownyCombatTag.combat.CombatHandler;
 import dev.ciel.JESTownyCombatTag.manager.ResidentMetadataManager;
 import dev.ciel.JESTownyCombatTag.object.SpawnProtPref;
 import net.kyori.adventure.bossbar.BossBar;
@@ -153,7 +154,17 @@ public class SpawnProtectionListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onTeleport(PlayerTeleportEvent event) {
-        Protection protection = protections.get(event.getPlayer().getUniqueId());
+        Player player = event.getPlayer();
+        PlayerTeleportEvent.TeleportCause cause = event.getCause();
+        if ((cause == PlayerTeleportEvent.TeleportCause.COMMAND || cause == PlayerTeleportEvent.TeleportCause.PLUGIN)
+                && plugin.getConfig().getBoolean("spawn_protection_on_teleport", true)
+                && !CombatHandler.isTagged(player)
+                && (!event.getFrom().getWorld().equals(event.getTo().getWorld()) || event.getFrom().distanceSquared(event.getTo()) > 32 * 32)) {
+            protect(player);
+            return;
+        }
+
+        Protection protection = protections.get(player.getUniqueId());
         if (protection != null)
             protection.last = event.getTo().clone();
     }
